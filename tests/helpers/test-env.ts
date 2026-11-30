@@ -19,6 +19,8 @@ export const TEST_ENV = {
   CRON_SECRET: "abnahme-cron-secret-0123456789abcdef",
   RATE_LIMIT_SECRET: "abnahme-rate-limit-secret-0123456789",
   FORM_RATE_LIMIT: "1000",
+  CHARITY_STORE: "memory",
+  CHARITY_LOGIN_LIMIT: "1000",
   KV_REST_API_URL: "",
   KV_REST_API_TOKEN: "",
   KV_REST_API_READ_ONLY_TOKEN: "",

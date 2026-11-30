@@ -62,6 +62,18 @@ const nextConfig: NextConfig = {
     } else {
       regeln.push({ source: "/:path*", headers: [NOINDEX] });
     }
+    // Charity-Challenge (Wand + Tablet): nie indexieren, auch nicht auf der Hauptdomain
+    regeln.push({ source: "/charity/:path*", headers: [NOINDEX] });
+    // Nur die Wand darf eingebettet werden (OptiSigns zeigt Websites je nach Player im iframe).
+    // Sie ist nur lesend, Clickjacking spielt keine Rolle. Spätere Regel überschreibt die CSP
+    // von oben (Doku headers.md „Header Overriding Behavior“); frame-ancestors schlägt
+    // X-Frame-Options in allen aktuellen Browsern.
+    regeln.push({
+      source: "/charity/",
+      headers: [
+        { key: "Content-Security-Policy", value: "frame-ancestors *; base-uri 'self'; object-src 'none'; form-action 'self'" },
+      ],
+    });
     return regeln;
   },
 };

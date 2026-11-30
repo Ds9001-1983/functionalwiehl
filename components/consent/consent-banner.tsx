@@ -27,7 +27,8 @@ export function ConsentBanner() {
   const [statistik, setStatistik] = useState(false);
   const [marketing, setMarketing] = useState(false);
 
-  if (loading || !bannerOpen) return null;
+  // Charity-Wand (LED-Wand im Studio) und Tablet: kein Tracking, also kein Banner
+  if (loading || !bannerOpen || pathname.startsWith("/charity")) return null;
 
   const speichern = (choice: { statistik: boolean; marketing: boolean }) => {
     setDetail(false);
