@@ -11,6 +11,7 @@ import {
  * charity:production, charity:preview, lokal charity:local.
  *
  *   {p}:laeufe        Hash id → Lauf als JSON
+ *   {p}:belegt        Hash „geraet:slot“ → id (ein Lauf je Gerät und Stunde, per HSETNX)
  *   {p}:einstellungen €/km als JSON
  *   {p}:version       Zähler, steigt bei jedem Schreiben (Wand fragt nur ihn ab)
  *   {p}:letzter       letzte Änderung als JSON (Einblendung auf der Wand)
@@ -123,6 +124,12 @@ export function memoryPipeline(db: MemoryDb = memoryDb()): RedisPipeline {
         }
         return neu;
       }
+      case "HSETNX": {
+        const h = hash(key);
+        if (h.has(a[1])) return 0;
+        h.set(a[1], a[2]);
+        return 1;
+      }
       case "HGET": {
         const w = lebt(key);
         return w?.art === "h" ? (w.v.get(a[1]) ?? null) : null;
@@ -183,15 +190,51 @@ function hashWerte(wert: unknown): string[] {
   return [];
 }
 
+/** Feld der Belegung: ein Lauf je Gerät und Stunde („rad1:5“) */
+const belegtFeld = (lauf: Pick<Lauf, "geraet" | "slot">) => `${lauf.geraet}:${lauf.slot}`;
+
+const parseLaeufe = (roh: unknown): Lauf[] =>
+  hashWerte(roh)
+    .map((j) => jsonOder<Lauf | null>(j, null))
+    .filter((l): l is Lauf => l !== null);
+
 export function charityStore(pipeline: RedisPipeline, prefix: string) {
   const k = {
     laeufe: `${prefix}:laeufe`,
+    /** Hash „geraet:slot“ → id des Laufs (Dennis, 30.11.: nie zwei Einträge je Gerät und Stunde) */
+    belegt: `${prefix}:belegt`,
     einstellungen: `${prefix}:einstellungen`,
     version: `${prefix}:version`,
     letzter: `${prefix}:letzter`,
   };
   const aenderung = (art: Aenderung["art"], lauf?: Lauf): string =>
     JSON.stringify({ art, lauf, zeit: new Date().toISOString() } satisfies Aenderung);
+
+  /**
+   * Reserviert Gerät + Stunde für den Lauf: HSETNX ist atomar (Doppeltipp, zweites Gerät).
+   * Zusätzlich Abgleich mit den gespeicherten Läufen, falls ein Lauf ohne Reservierung
+   * existiert (Probe vom 30.11. vor dieser Regel). false = schon belegt.
+   */
+  async function reserviere(lauf: Lauf): Promise<boolean> {
+    const feld = belegtFeld(lauf);
+    const [gesetzt, besitzer, alle] = await pipeline([
+      ["HSETNX", k.belegt, feld, lauf.id],
+      ["HGET", k.belegt, feld],
+      ["HGETALL", k.laeufe],
+    ]);
+    if (Number(gesetzt) !== 1 && besitzer !== lauf.id) return false;
+    if (parseLaeufe(alle).some((l) => l.id !== lauf.id && belegtFeld(l) === feld)) {
+      if (Number(gesetzt) === 1) await pipeline([["HDEL", k.belegt, feld]]);
+      return false;
+    }
+    return true;
+  }
+
+  /** Gibt Gerät + Stunde eines Laufs frei, aber nur, wenn sie ihm gehört */
+  async function freigabeBefehle(lauf: Lauf): Promise<RedisBefehl[]> {
+    const [besitzer] = await pipeline([["HGET", k.belegt, belegtFeld(lauf)]]);
+    return besitzer === lauf.id ? [["HDEL", k.belegt, belegtFeld(lauf)]] : [];
+  }
 
   return {
     async version(): Promise<number> {
@@ -208,9 +251,7 @@ export function charityStore(pipeline: RedisPipeline, prefix: string) {
       ]);
       return {
         version: Number(v ?? 0),
-        laeufe: hashWerte(laeufe)
-          .map((j) => jsonOder<Lauf | null>(j, null))
-          .filter((l): l is Lauf => l !== null),
+        laeufe: parseLaeufe(laeufe),
         einstellungen: { ...STANDARD_EINSTELLUNGEN, ...jsonOder<Partial<Einstellungen>>(einstellungen, {}) },
         letzter: jsonOder<Aenderung | null>(letzter, null),
       };
@@ -221,12 +262,21 @@ export function charityStore(pipeline: RedisPipeline, prefix: string) {
       return jsonOder<Lauf | null>(j, null);
     },
 
-    async speichereLauf(lauf: Lauf, art: "neu" | "geaendert"): Promise<void> {
+    /**
+     * Neu anlegen, ändern oder wiederherstellen. "belegt", wenn das Gerät in dieser Stunde
+     * schon einen anderen Lauf hat – dann wird nichts geschrieben.
+     */
+    async speichereLauf(lauf: Lauf, art: "neu" | "geaendert"): Promise<"ok" | "belegt"> {
+      const alt = await this.lauf(lauf.id);
+      if (!(await reserviere(lauf))) return "belegt";
+      const freigabe = alt && belegtFeld(alt) !== belegtFeld(lauf) ? await freigabeBefehle(alt) : [];
       await pipeline([
         ["HSET", k.laeufe, lauf.id, JSON.stringify(lauf)],
+        ...freigabe,
         ["INCR", k.version],
         ["SET", k.letzter, aenderung(art, lauf)],
       ]);
+      return "ok";
     },
 
     async loescheLauf(id: string): Promise<Lauf | null> {
@@ -234,6 +284,7 @@ export function charityStore(pipeline: RedisPipeline, prefix: string) {
       if (!lauf) return null;
       await pipeline([
         ["HDEL", k.laeufe, id],
+        ...(await freigabeBefehle(lauf)),
         ["INCR", k.version],
         ["SET", k.letzter, aenderung("geloescht", lauf)],
       ]);
@@ -251,7 +302,7 @@ export function charityStore(pipeline: RedisPipeline, prefix: string) {
     /** Alle Läufe löschen (nach der Probe), €/km bleiben */
     async zuruecksetzen(): Promise<void> {
       await pipeline([
-        ["DEL", k.laeufe],
+        ["DEL", k.laeufe, k.belegt],
         ["INCR", k.version],
         ["SET", k.letzter, aenderung("zurueckgesetzt")],
       ]);

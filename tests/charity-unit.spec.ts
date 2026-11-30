@@ -115,6 +115,46 @@ test.describe("Charity: Speicher", () => {
   });
 });
 
+test.describe("Charity: ein Lauf je Gerät und Stunde", () => {
+  test("zweiter Eintrag, Verschieben, Löschen, Rückgängig und Zurücksetzen", async () => {
+    const store = charityStore(neueDb(), "charity:test");
+    const a = lauf({ geraet: "rad1", slot: 3, name: "Anna" });
+    expect(await store.speichereLauf(a, "neu")).toBe("ok");
+    expect(await store.speichereLauf(lauf({ geraet: "rad1", slot: 3, name: "Ben" }), "neu")).toBe("belegt");
+    expect(await store.speichereLauf(lauf({ geraet: "rad2", slot: 3, name: "Ben" }), "neu")).toBe("ok");
+    expect((await store.stand()).laeufe).toHaveLength(2);
+
+    // Verschieben gibt die alte Stunde frei
+    expect(await store.speichereLauf({ ...a, slot: 4 }, "geaendert")).toBe("ok");
+    expect(await store.speichereLauf(lauf({ geraet: "rad1", slot: 3, name: "Cem" }), "neu")).toBe("ok");
+    // Ändern auf eine belegte Stunde scheitert, der Lauf bleibt, wo er war
+    expect(await store.speichereLauf({ ...a, slot: 3 }, "geaendert")).toBe("belegt");
+    expect((await store.lauf(a.id))?.slot).toBe(4);
+    // Gleiche Stunde behalten und nur km ändern geht
+    expect(await store.speichereLauf({ ...a, slot: 4, km: 22 }, "geaendert")).toBe("ok");
+
+    // Löschen gibt frei; Rückgängig nur, solange die Stunde frei ist
+    await store.loescheLauf(a.id);
+    expect(await store.speichereLauf(lauf({ geraet: "rad1", slot: 4, name: "Dora" }), "neu")).toBe("ok");
+    expect(await store.speichereLauf({ ...a, slot: 4 }, "geaendert")).toBe("belegt");
+
+    await store.zuruecksetzen();
+    expect(await store.speichereLauf(lauf({ geraet: "rad1", slot: 3 }), "neu")).toBe("ok");
+  });
+
+  test("Altbestand ohne Reservierung (Probe vom 30.11.) sperrt die Stunde trotzdem", async () => {
+    const pipeline = neueDb();
+    const alt = lauf({ geraet: "lauf1", slot: 2, name: "Alt" });
+    await pipeline([["HSET", "charity:test:laeufe", alt.id, JSON.stringify(alt)]]);
+    const store = charityStore(pipeline, "charity:test");
+    expect(await store.speichereLauf(lauf({ geraet: "lauf1", slot: 2 }), "neu")).toBe("belegt");
+    // die gescheiterte Reservierung bleibt nicht hängen
+    expect(await pipeline([["HGET", "charity:test:belegt", "lauf1:2"]])).toEqual([null]);
+    // den Altbestand selbst bearbeiten geht
+    expect(await store.speichereLauf({ ...alt, km: 12 }, "geaendert")).toBe("ok");
+  });
+});
+
 test.describe("Charity: Anmeldung", () => {
   test("Link gilt genau einmal und ergibt eine Sitzung", async () => {
     const anmeldung = charityAnmeldung(neueDb(), "charity:test");

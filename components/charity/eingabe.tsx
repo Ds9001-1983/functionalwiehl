@@ -30,6 +30,7 @@ import { useJetzt, useStand } from "./use-stand";
 const FEHLER: Record<string, string> = {
   geraet: "Bitte ein Gerät wählen.",
   slot: "Diese Stunde ist noch nicht dran.",
+  belegt: "Diese Stunde ist für das Gerät schon eingetragen. Bitte eine freie Stunde wählen oder den Lauf unten bearbeiten.",
   name: "Bitte einen Namen eintragen (höchstens 40 Zeichen).",
   km: "Bitte die Kilometer als Zahl eintragen, z. B. 12,4.",
   speicher: "Speichern ging gerade nicht. Bitte noch einmal tippen.",
@@ -55,7 +56,15 @@ export function Eingabe() {
   const einstellungen = daten?.einstellungen ?? STANDARD_EINSTELLUNGEN;
   const summen = berechne(daten?.laeufe ?? [], einstellungen);
   const slots = jetzt === null ? [] : erlaubteSlots(jetzt);
-  const slot = slotGewaehlt ?? (jetzt === null ? 0 : vorauswahlSlot(jetzt));
+  // Ein Lauf je Gerät und Stunde (Dennis, 30.11.): belegte Stunden des gewählten Geräts sperren.
+  // Der Lauf, der gerade bearbeitet wird, belegt seine eigene Stunde nicht.
+  const belegung = new Map<number, string>();
+  if (geraetId) {
+    for (const l of daten?.laeufe ?? []) if (l.geraet === geraetId && l.id !== bearbeitet?.id) belegung.set(l.slot, l.name);
+  }
+  const slotKandidat = slotGewaehlt ?? (jetzt === null ? 0 : vorauswahlSlot(jetzt));
+  // Ist die Vorauswahl belegt, bleibt das Feld leer – nie still in eine andere Stunde springen
+  const slot: number | null = belegung.has(slotKandidat) ? null : slotKandidat;
   const laeufe = [...(daten?.laeufe ?? [])].sort((a, b) => b.slot - a.slot || b.erstellt.localeCompare(a.erstellt));
 
   function fehlerText(status: number, json: Record<string, unknown>): string {
@@ -80,6 +89,7 @@ export function Eingabe() {
     const kmWert = parseKm(km);
     const nameWert = pruefeName(name);
     if (!geraetId) return setMeldung({ art: "fehler", text: FEHLER.geraet });
+    if (slot === null) return setMeldung({ art: "fehler", text: FEHLER.belegt });
     if (!nameWert) return setMeldung({ art: "fehler", text: FEHLER.name });
     if (kmWert === null) return setMeldung({ art: "fehler", text: FEHLER.km });
     if (!plausibel(geraetId, kmWert) && !window.confirm(`Wirklich ${formatKmGenau(kmWert)} km in einer Stunde auf ${geraet(geraetId).name}?`)) {
@@ -91,7 +101,10 @@ export function Eingabe() {
       ? await sende(`/api/charity/laeufe/${bearbeitet.id}/`, "PUT", body)
       : await sende("/api/charity/laeufe/", "POST", body);
     setLaedt(false);
-    if (status !== 200) return setMeldung({ art: "fehler", text: fehlerText(status, json) });
+    if (status !== 200) {
+      if (status === 409) void neuLaden(); // Belegung auffrischen, die Stunde ist dann ausgegraut
+      return setMeldung({ art: "fehler", text: fehlerText(status, json) });
+    }
     setMeldung({
       art: "gut",
       text: `${bearbeitet ? "Geändert" : "Gespeichert"}: ${nameWert} · ${formatKmGenau(kmWert)} km · ${geraet(geraetId).name} · ${slotLabel(slot)}`,
@@ -120,6 +133,10 @@ export function Eingabe() {
 
   async function rueckgaengig(lauf: Lauf) {
     const { status, json } = await sende(`/api/charity/laeufe/${lauf.id}/`, "PUT", lauf);
+    if (status === 409) {
+      void neuLaden();
+      return setMeldung({ art: "fehler", text: `Nicht wiederhergestellt: ${geraet(lauf.geraet).name} hat in dieser Stunde inzwischen einen anderen Lauf.` });
+    }
     if (status !== 200) return setMeldung({ art: "fehler", text: fehlerText(status, json) });
     setMeldung({ art: "gut", text: `Wiederhergestellt: ${lauf.name} · ${formatKmGenau(lauf.km)} km` });
     void neuLaden();
@@ -207,15 +224,26 @@ export function Eingabe() {
               <select
                 id="charity-slot"
                 className={FELD}
-                value={slot}
+                value={slot ?? ""}
                 onChange={(e) => setSlotGewaehlt(Number(e.target.value))}
               >
+                {slot === null && (
+                  <option value="" disabled>
+                    Bitte eine freie Stunde wählen
+                  </option>
+                )}
                 {slots.map((s) => (
-                  <option key={s} value={s}>
+                  <option key={s} value={s} disabled={belegung.has(s)}>
                     {slotLabel(s)}
+                    {belegung.has(s) ? ` – belegt (${belegung.get(s)})` : ""}
                   </option>
                 ))}
               </select>
+              {geraetId && belegung.size > 0 && (
+                <p className="mt-2 text-base text-brand/70">
+                  Belegte Stunden von {geraet(geraetId).name} sind gesperrt. Korrekturen unten über „Bearbeiten“.
+                </p>
+              )}
             </div>
             <div>
               <label htmlFor="charity-name" className="mb-2 block text-lg font-bold">

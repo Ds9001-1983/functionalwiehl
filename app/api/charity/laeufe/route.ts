@@ -4,7 +4,8 @@ import { antwort, jsonBody, log, schreibzugriff } from "@/lib/charity/server";
 
 /**
  * POST /api/charity/laeufe/ { geraet, slot, name, km } – neuen Lauf speichern (Sitzung nötig).
- * Antwort { ok, lauf } | 400 { fehler: geraet|slot|name|km } | 401 | 403 | 503.
+ * Antwort { ok, lauf } | 400 { fehler: geraet|slot|name|km } | 401 | 403 |
+ * 409 { fehler: belegt } (Gerät hat in der Stunde schon einen Lauf) | 503.
  * Namen sind Personendaten: nie loggen.
  */
 export async function POST(request: NextRequest) {
@@ -17,7 +18,9 @@ export async function POST(request: NextRequest) {
 
   const lauf: Lauf = { id: crypto.randomUUID(), ...pruefung.lauf, erstellt: new Date().toISOString() };
   try {
-    await zugriff.d.store.speichereLauf(lauf, "neu");
+    if ((await zugriff.d.store.speichereLauf(lauf, "neu")) === "belegt") {
+      return antwort(409, { ok: false, fehler: "belegt" });
+    }
   } catch {
     log("lauf_speichern");
     return antwort(503, { ok: false, fehler: "speicher" });

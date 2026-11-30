@@ -6,6 +6,7 @@ import { antwort, jsonBody, log, schreibzugriff } from "@/lib/charity/server";
  * PUT    /api/charity/laeufe/{id}/ { geraet, slot, name, km, erstellt? } – Lauf ändern oder
  *        nach dem Löschen wiederherstellen („Rückgängig“, gleiche id, keine Einblendung auf der Wand)
  * DELETE /api/charity/laeufe/{id}/ – Lauf löschen, Antwort enthält den gelöschten Lauf
+ * 409 { fehler: belegt }, wenn das Gerät in der Stunde schon einen anderen Lauf hat
  */
 
 const ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
@@ -30,7 +31,9 @@ export async function PUT(request: NextRequest, ctx: RouteContext<"/api/charity/
       erstellt: alt?.erstellt ?? erstelltAusBody ?? new Date().toISOString(),
       geaendert: new Date().toISOString(),
     };
-    await zugriff.d.store.speichereLauf(lauf, "geaendert");
+    if ((await zugriff.d.store.speichereLauf(lauf, "geaendert")) === "belegt") {
+      return antwort(409, { ok: false, fehler: "belegt" });
+    }
     return antwort(200, { ok: true, lauf });
   } catch {
     log("lauf_aendern");

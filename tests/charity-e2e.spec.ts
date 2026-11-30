@@ -80,6 +80,27 @@ test("Anmeldung per Link: erst der Knopf löst ein, danach ist der Link verbrauc
   await expect(page.getByRole("alert").filter({ hasText: "abgelaufen oder wurde schon benutzt" })).toBeVisible();
 });
 
+test("Ein Lauf je Gerät und Stunde: belegte Stunde ist gesperrt, API antwortet 409", async ({ page, baseURL }) => {
+  await anmeldenPerCode(page);
+  const origin = new URL(baseURL!).origin;
+  const name = eindeutig("Nadine");
+  const daten = { geraet: "lauf1", slot: 15, name, km: "9" };
+  expect((await page.request.post("/api/charity/laeufe/", { data: daten, headers: { Origin: origin } })).status()).toBe(200);
+  const doppelt = await page.request.post("/api/charity/laeufe/", { data: { ...daten, name: "Doppelt" }, headers: { Origin: origin } });
+  expect(doppelt.status()).toBe(409);
+  expect(await doppelt.json()).toMatchObject({ fehler: "belegt" });
+
+  await page.reload();
+  const formular = page.getByRole("form", { name: "Lauf eintragen" });
+  await formular.getByRole("button", { name: "Laufband 1" }).click();
+  const option = formular.getByLabel("Stunde").locator("option", { hasText: "So 06.12. · 3–4 Uhr" });
+  await expect(option).toBeDisabled();
+  await expect(option).toContainText(`belegt (${name})`);
+  // Ein anderes Gerät hat die Stunde noch frei
+  await formular.getByRole("button", { name: "Fahrrad 1" }).click();
+  await expect(option).toBeEnabled();
+});
+
 test("Schreibende Routen: ohne Sitzung 401, fremder Origin 403", async ({ request, baseURL }) => {
   const origin = new URL(baseURL!).origin;
   const daten = { geraet: "rad1", slot: 0, name: "Niemand", km: "5" };
