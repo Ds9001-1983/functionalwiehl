@@ -275,7 +275,10 @@ test.describe("Migration scripts/bn-migrate-clicks.mjs", () => {
       expect(hashA.first_at).toBe(new Date(klickA).toISOString());
       expect(Date.parse(hashA.migrated_at)).toBeGreaterThan(Date.now() - 60_000);
       expect(hashA.hits).toBeUndefined(); // Migration ist kein Klick
-      expect(fake.ablauf.get(`bn:migtest:click:${a}`)).toBe(Math.floor((klickA + 60 * 86_400_000) / 1000));
+      // min(Klick + 60 Tage, Löschdatum) wie im Skript – ab Ende November greift das Löschdatum
+      expect(fake.ablauf.get(`bn:migtest:click:${a}`)).toBe(
+        Math.floor(Math.min(klickA + 60 * 86_400_000, Date.parse(TEST_ENV.BN_CLICK_DELETE_AT)) / 1000)
+      );
 
       const hashB = Object.fromEntries(fake.hashes.get(keyB) ?? []);
       expect(hashB).toMatchObject({ ip: "192.0.2.99", ua: "MigrationB/1.0", src: "wp" }); // ip nicht überschrieben
