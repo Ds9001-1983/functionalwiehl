@@ -34,10 +34,13 @@ test.describe("Charity: Rechnen", () => {
     expect(ENDE_MS - START_MS).toBe(24 * STUNDE);
     expect(slotUhrzeit(0)).toBe("12–13 Uhr");
     expect(slotUhrzeit(11)).toBe("23–24 Uhr");
-    expect(slotUhrzeit(12)).toBe("0–1 Uhr");
+    // zweistellig (Dennis, 30.11.): „00–01 Uhr“ statt „0–1 Uhr“
+    expect(slotUhrzeit(12)).toBe("00–01 Uhr");
+    expect(slotUhrzeit(21)).toBe("09–10 Uhr");
+    expect(slotUhrzeit(22)).toBe("10–11 Uhr");
     expect(slotUhrzeit(23)).toBe("11–12 Uhr");
     expect(slotLabel(0)).toBe("Sa 05.12. · 12–13 Uhr");
-    expect(slotLabel(12)).toBe("So 06.12. · 0–1 Uhr");
+    expect(slotLabel(12)).toBe("So 06.12. · 00–01 Uhr");
   });
 
   test("Vorauswahl: bis 20 Minuten nach der vollen Stunde der beendete Slot", () => {

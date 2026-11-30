@@ -58,6 +58,10 @@ test("Anmeldung per Code, Lauf eintragen, Wand zeigt ihn mit Einblendung", async
   await wand.goto("/charity/");
   await expect(wand.getByTestId("charity-wand")).toBeVisible();
   await expect(wand.getByText(name, { exact: false }).first()).toBeVisible();
+  // Raster: Zelle mit „km“, Uhrzeiten zweistellig mit „Uhr“ (Dennis, 30.11.)
+  await expect(wand.locator('[data-testid^="zelle-lauf2-"]').filter({ hasText: name })).toContainText("12,4 km");
+  await expect(wand.getByTestId("zeile-12")).toContainText("00–01 Uhr");
+  await expect(wand.getByTestId("zeile-0")).toContainText("12–13 Uhr");
   await expect(wand.getByRole("dialog", { name: "Cookie-Einstellungen" })).toHaveCount(0);
 
   // Neuer Lauf, während die Wand offen ist → Einblendung beim nächsten Abfragen
@@ -126,7 +130,7 @@ test("Ein Lauf je Gerät und Stunde: belegte Stunde ist gesperrt, API antwortet 
   await page.reload();
   const formular = page.getByRole("form", { name: "Lauf eintragen" });
   await formular.getByRole("button", { name: "Laufband 1" }).click();
-  const option = formular.getByLabel("Stunde").locator("option", { hasText: "So 06.12. · 3–4 Uhr" });
+  const option = formular.getByLabel("Stunde").locator("option", { hasText: "So 06.12. · 03–04 Uhr" });
   await expect(option).toBeDisabled();
   await expect(option).toContainText(`belegt (${name})`);
   // Ein anderes Gerät hat die Stunde noch frei

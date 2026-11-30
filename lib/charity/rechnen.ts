@@ -83,10 +83,11 @@ export function istSlot(wert: unknown): wert is number {
   return typeof wert === "number" && Number.isInteger(wert) && wert >= 0 && wert < CHARITY.stunden;
 }
 
-/** „12–13 Uhr“ … „23–24 Uhr“, „0–1 Uhr“ … „11–12 Uhr“ wie auf der Papierliste */
+/** „12–13 Uhr“ … „23–24 Uhr“, „00–01 Uhr“ … „11–12 Uhr“, immer zweistellig (Dennis, 30.11.) */
 export function slotUhrzeit(slot: number): string {
   const von = (CHARITY.startStunde + slot) % 24;
-  return `${von}–${von + 1} Uhr`;
+  const p = (n: number) => String(n).padStart(2, "0");
+  return `${p(von)}–${p(von + 1)} Uhr`;
 }
 
 /** Tag des Slots: „Sa 05.12.“ oder „So 06.12.“ */

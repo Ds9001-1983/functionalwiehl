@@ -1,6 +1,6 @@
 "use client";
 
-import { Bike, Footprints, HeartHandshake } from "lucide-react";
+import { Bike, Footprints, HeartHandshake, Sparkles } from "lucide-react";
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { CHARITY, GERAETE } from "@/content/charity";
 import {
@@ -73,11 +73,27 @@ function useHochzaehlen(ziel: number): number {
   return wert;
 }
 
-/** „Tobi M. 25,4“ bzw. bei mehreren Läufen „Beate · Bea 48,6“ (Summe), damit die Zelle lesbar bleibt */
-function zellenText(laeufe: readonly Lauf[]): string {
-  if (laeufe.length === 0) return "";
+/** Spalten des Stundenrasters: Tag, Uhrzeit, 4 Geräte */
+const RASTER_SPALTEN = "grid-cols-[150px_repeat(4,minmax(0,1fr))]";
+/** erste Stunde am Sonntag (00–01 Uhr) */
+const TAG_WECHSEL = 24 - CHARITY.startStunde;
+
+/**
+ * Zelle im Stundenraster: Name links, „25,4 km“ rechtsbündig, Funkeln bei Glücksrad.
+ * Mehrere Läufe (nur Altbestand der Probe) als „Beate · Bea“ mit Summe.
+ */
+function ZellenInhalt({ laeufe, laufend }: { laeufe: readonly Lauf[]; laufend: boolean }) {
+  if (laeufe.length === 0) return null;
   const summe = Math.round(laeufe.reduce((s, l) => s + l.km, 0) * 100) / 100;
-  return `${laeufe.map((l) => l.name).join(" · ")} ${formatKmGenau(summe)}`;
+  return (
+    <>
+      <span className="truncate font-semibold">{laeufe.map((l) => l.name).join(" · ")}</span>
+      {laeufe.some((l) => l.gluecksrad) && (
+        <Sparkles className={`size-4 shrink-0 ${laufend ? "" : "text-cta"}`} aria-label="mit Glücksrad" />
+      )}
+      <span className={`ml-auto shrink-0 font-bold tabular-nums ${laufend ? "" : "text-cta"}`}>{formatKmGenau(summe)} km</span>
+    </>
+  );
 }
 
 export function Wand() {
@@ -156,7 +172,7 @@ export function Wand() {
           </div>
         </header>
 
-        <main className="flex min-h-0 flex-1 gap-12 px-16 pb-12">
+        <main className="flex min-h-0 flex-1 gap-8 px-16 pb-12">
           {/* Summen und Geräte */}
           <section className="flex w-[760px] shrink-0 flex-col gap-6">
             <div className="rounded-[32px] bg-white/10 px-10 py-7">
@@ -198,41 +214,51 @@ export function Wand() {
           </section>
 
           {/* Stundenraster wie die Papierliste */}
-          <section className="flex min-w-0 flex-1 flex-col rounded-[28px] bg-white/[0.07] px-6 py-4" aria-label="Stundenplan">
-            <div className="grid grid-cols-[100px_repeat(4,minmax(0,1fr))] gap-x-3 border-b border-white/20 pb-2 text-[20px] font-bold uppercase tracking-[0.1em] text-cream/75">
-              <span>Uhrzeit</span>
-              {GERAETE.map((g) => (
-                <span key={g.id} className="truncate">
-                  {g.name}
-                </span>
-              ))}
+          <section className="flex min-w-0 flex-1 flex-col rounded-[28px] bg-white/[0.07] p-2" aria-label="Stundenplan">
+            <div
+              className={`grid ${RASTER_SPALTEN} rounded-[14px] bg-white/[0.16] text-[18px] font-bold uppercase tracking-[0.1em] text-cream/90`}
+            >
+              <span className="px-3 py-2.5">Uhrzeit</span>
+              {GERAETE.map((g) => {
+                const Icon = g.typ === "rad" ? Bike : Footprints;
+                return (
+                  <span key={g.id} className="flex min-w-0 items-center gap-2 border-l border-white/15 px-3 py-2.5">
+                    <Icon className="size-5 shrink-0 text-cta" aria-hidden />
+                    <span className="truncate">{g.name}</span>
+                  </span>
+                );
+              })}
             </div>
-            <div className="grid flex-1 grid-rows-[repeat(24,minmax(0,1fr))]">
+            {/* Zeilen abwechselnd 10 % und 20 % hinterlegt (Dennis, 30.11.), laufende Stunde gelb */}
+            <div className="mt-2 grid flex-1 grid-rows-[repeat(24,minmax(0,1fr))] gap-y-[3px]">
               {SLOTS.map((slot) => {
                 const laufend = slot === laufenderSlot;
                 const kuenftig = status === "laeuft" && slot > laufenderSlot;
+                const tag = slot === 0 ? "Sa" : slot === TAG_WECHSEL ? "So" : "";
                 return (
                   <div
                     key={slot}
+                    data-testid={`zeile-${slot}`}
                     className={[
-                      "grid grid-cols-[100px_repeat(4,minmax(0,1fr))] items-center gap-x-3 rounded-[8px] px-2 text-[19px] leading-none",
-                      laufend ? "bg-cta font-bold text-cta-foreground" : "",
+                      `grid ${RASTER_SPALTEN} items-stretch rounded-[8px] text-[19px] leading-none`,
+                      laufend ? "bg-cta font-bold text-cta-foreground" : slot % 2 === 0 ? "bg-white/10" : "bg-white/20",
                       kuenftig ? "opacity-45" : "",
-                      slot === 24 - CHARITY.startStunde ? "border-t-2 border-cream/40" : "",
+                      slot === TAG_WECHSEL ? "mt-2" : "",
                     ].join(" ")}
                   >
-                    <span className="tabular-nums">
-                      {slot === 0 ? "Sa " : slot === 24 - CHARITY.startStunde ? "So " : ""}
-                      {slotUhrzeit(slot).replace(" Uhr", "")}
+                    <span className="flex items-center gap-1.5 px-3 tabular-nums">
+                      <span className={`w-7 text-[15px] font-black uppercase tracking-[0.08em] ${laufend ? "" : "text-cta"}`}>{tag}</span>
+                      {slotUhrzeit(slot)}
                     </span>
-                    {GERAETE.map((g) => {
-                      const laeufe = summen.proZelle[zelle(g.id, slot)] ?? [];
-                      return (
-                        <span key={g.id} className="truncate" data-testid={`zelle-${g.id}-${slot}`}>
-                          {zellenText(laeufe)}
-                        </span>
-                      );
-                    })}
+                    {GERAETE.map((g) => (
+                      <span
+                        key={g.id}
+                        className={`flex min-w-0 items-center gap-1.5 border-l px-3 text-[18px] ${laufend ? "border-cta-foreground/25" : "border-white/15"}`}
+                        data-testid={`zelle-${g.id}-${slot}`}
+                      >
+                        <ZellenInhalt laeufe={summen.proZelle[zelle(g.id, slot)] ?? []} laufend={laufend} />
+                      </span>
+                    ))}
                   </div>
                 );
               })}
