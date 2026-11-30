@@ -11,6 +11,9 @@ import { LOKALER_SERVER, TEST_ENV } from "./helpers/test-env";
 test.skip(!LOKALER_SERVER, "braucht Testsenke und Memory-Speicher");
 // Das Tablet ist kein Handy; nur Desktop, damit sich parallele Läufe nicht die Einblendung wegnehmen
 test.skip(({ isMobile }) => isMobile, "nur Desktop");
+// Nacheinander statt fullyParallel: Die Wand zeigt nur die letzte Änderung. Schreibt ein anderer Test im selben
+// Abfragetakt einen Lauf, ersetzt er die erwartete Einblendung (am 30.11. mit --workers=4 so passiert).
+test.describe.configure({ mode: "default" });
 
 const eindeutig = (praefix: string) => `${praefix} ${crypto.randomUUID().replace(/[^a-z]/g, "").slice(0, 6)}`;
 
@@ -41,9 +44,15 @@ test("Anmeldung per Code, Lauf eintragen, Wand zeigt ihn mit Einblendung", async
   await formular.getByRole("button", { name: "Laufband 2" }).click();
   await formular.getByLabel("Name").fill(name);
   await formular.getByLabel("Kilometer").fill("12,4");
+  await formular.getByRole("button", { name: "Deine km × 2" }).click();
+  await expect(formular.getByRole("button", { name: "Deine km × 2" })).toHaveAttribute("aria-pressed", "true");
+  await expect(page.getByTestId("charity-vorschau")).toContainText("12,4 km ×");
+  await expect(page.getByTestId("charity-vorschau")).toContainText("× 2");
   await formular.getByRole("button", { name: "Speichern" }).click();
-  await expect(page.getByRole("status").filter({ hasText: `Gespeichert: ${name} · 12,4 km · Laufband 2` })).toBeVisible();
-  await expect(page.getByRole("listitem").filter({ hasText: name })).toBeVisible();
+  await expect(page.getByRole("status").filter({ hasText: `Gespeichert: ${name} · 12,4 km · Laufband 2` })).toContainText(
+    "Glücksrad: Deine km × 2"
+  );
+  await expect(page.getByRole("listitem").filter({ hasText: name })).toContainText("Glücksrad: Deine km × 2");
 
   const wand = await context.newPage();
   await wand.goto("/charity/");
@@ -54,13 +63,37 @@ test("Anmeldung per Code, Lauf eintragen, Wand zeigt ihn mit Einblendung", async
   // Neuer Lauf, während die Wand offen ist → Einblendung beim nächsten Abfragen
   const zweiter = eindeutig("Bea");
   const res = await page.request.post("/api/charity/laeufe/", {
-    data: { geraet: "rad1", slot: 0, name: zweiter, km: "8,5" },
+    data: { geraet: "rad1", slot: 0, name: zweiter, km: "8,5", gluecksrad: "team-2" },
     headers: { Origin: new URL(baseURL!).origin },
   });
   expect(res.status()).toBe(200);
   const einblendung = wand.getByTestId("charity-einblendung");
   await expect(einblendung).toContainText(zweiter, { timeout: 12_000 });
   await expect(einblendung).toContainText("+8,5 km");
+  await expect(wand.getByTestId("charity-einblendung-rad")).toContainText("Glücksrad: Teambonus: alle im Slot +2 €");
+});
+
+test("Glücksrad ist Pflicht am Tablet, die API lehnt unbekannte Felder ab", async ({ page, baseURL }) => {
+  await anmeldenPerCode(page);
+  const formular = page.getByRole("form", { name: "Lauf eintragen" });
+  await formular.getByRole("button", { name: "Fahrrad 2" }).click();
+  await formular.getByLabel("Stunde").selectOption("20");
+  await formular.getByLabel("Name").fill(eindeutig("Ohne"));
+  await formular.getByLabel("Kilometer").fill("5");
+  await expect(page.getByTestId("charity-vorschau")).toHaveCount(0);
+  await formular.getByRole("button", { name: "Speichern" }).click();
+  await expect(page.getByRole("alert").filter({ hasText: "Bitte das Ergebnis vom Glücksrad wählen" })).toBeVisible();
+
+  // „Nicht gedreht“ ist eine gültige Wahl, die Vorschau rechnet ohne Rad
+  await formular.getByRole("button", { name: "Nicht gedreht" }).click();
+  await expect(page.getByTestId("charity-vorschau")).toContainText("5 km ×");
+
+  const falsch = await page.request.post("/api/charity/laeufe/", {
+    data: { geraet: "rad2", slot: 21, name: eindeutig("Falsch"), km: "5", gluecksrad: "km-x9" },
+    headers: { Origin: new URL(baseURL!).origin },
+  });
+  expect(falsch.status()).toBe(400);
+  expect(await falsch.json()).toMatchObject({ fehler: "gluecksrad" });
 });
 
 test("Anmeldung per Link: erst der Knopf löst ein, danach ist der Link verbraucht", async ({ page }) => {

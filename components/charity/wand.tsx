@@ -8,10 +8,13 @@ import {
   berechne,
   ENDE_MS,
   formatDauer,
+  formatEuro,
   formatEuroVoll,
   formatKm,
   formatKmGenau,
   geraet,
+  gluecksradFeld,
+  mehrSpende,
   phase,
   SLOTS,
   slotUhrzeit,
@@ -93,7 +96,18 @@ export function Wand() {
   const jetzt = useJetzt(versatz);
   const skalierung = useSkalierung();
 
-  const summen = berechne(daten?.laeufe ?? [], daten?.einstellungen ?? STANDARD_EINSTELLUNGEN);
+  const einstellungen = daten?.einstellungen ?? STANDARD_EINSTELLUNGEN;
+  const summen = berechne(daten?.laeufe ?? [], einstellungen);
+  // Einblendung: Feld vom Glücksrad und was der Eintrag an Spende bringt (inkl. Bonus für die anderen im Slot)
+  const einblendungFeld = einblendung ? gluecksradFeld(einblendung.gluecksrad) : null;
+  const einblendungPlus =
+    einblendung && einblendungFeld
+      ? mehrSpende(
+          (daten?.laeufe ?? []).filter((l) => l.id !== einblendung.id),
+          einblendung,
+          einstellungen
+        )
+      : null;
   const km = useHochzaehlen(summen.kmGesamt);
   const euro = useHochzaehlen(summen.euro);
   const maxGeraet = Math.max(1, ...Object.values(summen.proGeraet));
@@ -237,6 +251,12 @@ export function Wand() {
               <p className="mt-6 text-[40px] font-bold">
                 {geraet(einblendung.geraet).name} · {slotUhrzeit(einblendung.slot)}
               </p>
+              {einblendungFeld && (
+                <p className="mt-6 rounded-[24px] bg-cta-foreground/10 px-8 py-3 text-[44px] font-black" data-testid="charity-einblendung-rad">
+                  Glücksrad: {einblendungFeld.text}
+                  {einblendungPlus !== null && einblendungPlus > 0 && ` · +${formatEuro(einblendungPlus)}`}
+                </p>
+              )}
             </div>
           </div>
         )}

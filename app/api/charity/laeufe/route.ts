@@ -3,8 +3,9 @@ import { pruefeLauf, type Lauf } from "@/lib/charity/rechnen";
 import { antwort, jsonBody, log, schreibzugriff } from "@/lib/charity/server";
 
 /**
- * POST /api/charity/laeufe/ { geraet, slot, name, km } – neuen Lauf speichern (Sitzung nötig).
- * Antwort { ok, lauf } | 400 { fehler: geraet|slot|name|km } | 401 | 403 |
+ * POST /api/charity/laeufe/ { geraet, slot, name, km, gluecksrad? } – neuen Lauf speichern (Sitzung nötig).
+ * gluecksrad: id aus GLUECKSRAD (content/charity.ts); fehlt/null = nicht gedreht.
+ * Antwort { ok, lauf } | 400 { fehler: geraet|slot|name|km|gluecksrad } | 401 | 403 |
  * 409 { fehler: belegt } (Gerät hat in der Stunde schon einen Lauf) | 503.
  * Namen sind Personendaten: nie loggen.
  */

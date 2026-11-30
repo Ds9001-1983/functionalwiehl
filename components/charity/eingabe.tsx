@@ -3,7 +3,7 @@
 import { Bike, Footprints } from "lucide-react";
 import Link from "next/link";
 import { useState } from "react";
-import { CHARITY, GERAETE, type GeraetId } from "@/content/charity";
+import { CHARITY, GERAETE, GLUECKSRAD, type GeraetId, type GluecksradId } from "@/content/charity";
 import {
   berechne,
   erlaubteSlots,
@@ -11,19 +11,25 @@ import {
   formatKm,
   formatKmGenau,
   geraet,
+  gluecksradFeld,
+  mehrSpende,
   parseKm,
   plausibel,
   pruefeName,
+  slotEmpfaenger,
+  slotFeldGilt,
   slotLabel,
   STANDARD_EINSTELLUNGEN,
   vorauswahlSlot,
+  type Einstellungen,
   type Lauf,
 } from "@/lib/charity/rechnen";
 import { FELD, KNOPF_HAUPT, KNOPF_ZWEIT, sende } from "./api";
 import { useJetzt, useStand } from "./use-stand";
 
 /**
- * Tablet im Studio: nach jedem Lauf Gerät, Stunde, Name und km eintragen.
+ * Tablet im Studio: nach jedem Lauf Gerät, Stunde, Name, km und das Feld vom Glücksrad eintragen.
+ * Die Spende rechnet sich sofort mit (Vorschau im Formular).
  * Darunter alle Läufe (Bearbeiten, Löschen mit Rückgängig), €/km, Zurücksetzen, Abmelden.
  */
 
@@ -33,12 +39,47 @@ const FEHLER: Record<string, string> = {
   belegt: "Diese Stunde ist für das Gerät schon eingetragen. Bitte eine freie Stunde wählen oder den Lauf unten bearbeiten.",
   name: "Bitte einen Namen eintragen (höchstens 40 Zeichen).",
   km: "Bitte die Kilometer als Zahl eintragen, z. B. 12,4.",
+  gluecksrad: "Bitte das Ergebnis vom Glücksrad wählen (oder „Nicht gedreht“).",
   speicher: "Speichern ging gerade nicht. Bitte noch einmal tippen.",
   netz: "Keine Verbindung. Bitte WLAN prüfen und noch einmal tippen.",
   eingabe: "Die Eingabe war unvollständig.",
 };
 
 type Meldung = { art: "gut" | "fehler"; text: string; rueckgaengig?: Lauf };
+
+/** Auswahl am Tablet: ein Feld vom Glücksrad oder ausdrücklich „Nicht gedreht“ */
+type RadWahl = GluecksradId | "ohne";
+
+function radText(id: GluecksradId | undefined): string {
+  return gluecksradFeld(id)?.text ?? "nicht gedreht";
+}
+
+/**
+ * Rechenweg für die Vorschau, z. B. „10 km × 0,50 € × 2 + 3,00 €“ und
+ * „+2,00 € für jeden der 4 Läufe dieser Stunde“.
+ */
+function rechenweg(andere: readonly Lauf[], kandidat: Lauf, einstellungen: Einstellungen): string[] {
+  const typ = geraet(kandidat.geraet).typ;
+  const feld = gluecksradFeld(kandidat.gluecksrad);
+  const spende = berechne([...andere, kandidat], einstellungen).proLauf[kandidat.id];
+  const euroProKm = typ === "rad" ? einstellungen.euroProKmRad : einstellungen.euroProKmLaufband;
+  let eigen = `${formatKmGenau(kandidat.km)} km × ${formatEuro(euroProKm)}`;
+  if (feld?.art === "faktor") eigen += ` × ${feld.wert}`;
+  if (feld?.art === "bonus") eigen += ` + ${formatEuro(feld.wert)}`;
+  const zeilen = [eigen];
+  if (feld?.art === "slot") {
+    const n = slotEmpfaenger([...andere, kandidat], kandidat.slot, feld);
+    zeilen.push(
+      n === 0
+        ? `${feld.text}: gerade niemand aus der Gruppe in dieser Stunde. Zählt, sobald jemand eingetragen ist.`
+        : `+${formatEuro(feld.wert)} für ${n === 1 ? "den einen Lauf" : `jeden der ${n} Läufe`} dieser Stunde`
+    );
+  }
+  // Bonus, den andere in dieser Stunde gedreht haben und der auch für diesen Lauf gilt
+  const vonAnderen = (spende?.slotBonus ?? 0) - (feld && slotFeldGilt(feld, typ) ? feld.wert : 0);
+  if (vonAnderen > 0) zeilen.push(`+${formatEuro(vonAnderen)} aus dem Glücksrad der anderen in dieser Stunde`);
+  return zeilen;
+}
 
 export function Eingabe() {
   const { daten, neuLaden } = useStand(5000);
@@ -48,6 +89,7 @@ export function Eingabe() {
   const [slotGewaehlt, setSlotGewaehlt] = useState<number | null>(null);
   const [name, setName] = useState("");
   const [km, setKm] = useState("");
+  const [rad, setRad] = useState<RadWahl | null>(null);
   const [bearbeitet, setBearbeitet] = useState<Lauf | null>(null);
   const [meldung, setMeldung] = useState<Meldung | null>(null);
   const [laedt, setLaedt] = useState(false);
@@ -67,6 +109,25 @@ export function Eingabe() {
   const slot: number | null = belegung.has(slotKandidat) ? null : slotKandidat;
   const laeufe = [...(daten?.laeufe ?? [])].sort((a, b) => b.slot - a.slot || b.erstellt.localeCompare(a.erstellt));
 
+  // Vorschau: was dieser Eintrag an Spende bringt (beim Bearbeiten ohne die alte Fassung gerechnet)
+  const kmVorschau = parseKm(km);
+  const andere = (daten?.laeufe ?? []).filter((l) => l.id !== bearbeitet?.id);
+  const kandidat: Lauf | null =
+    geraetId && slot !== null && kmVorschau !== null && rad !== null
+      ? {
+          id: bearbeitet?.id ?? "vorschau",
+          geraet: geraetId,
+          slot,
+          name: "",
+          km: kmVorschau,
+          erstellt: bearbeitet?.erstellt ?? new Date(jetzt ?? 0).toISOString(),
+          ...(rad !== "ohne" ? { gluecksrad: rad } : {}),
+        }
+      : null;
+  const vorschau = kandidat
+    ? { plus: mehrSpende(andere, kandidat, einstellungen), zeilen: rechenweg(andere, kandidat, einstellungen) }
+    : null;
+
   function fehlerText(status: number, json: Record<string, unknown>): string {
     if (status === 401) {
       window.location.reload();
@@ -80,6 +141,7 @@ export function Eingabe() {
     setSlotGewaehlt(null);
     setName("");
     setKm("");
+    setRad(null);
     setBearbeitet(null);
   }
 
@@ -92,11 +154,13 @@ export function Eingabe() {
     if (slot === null) return setMeldung({ art: "fehler", text: FEHLER.belegt });
     if (!nameWert) return setMeldung({ art: "fehler", text: FEHLER.name });
     if (kmWert === null) return setMeldung({ art: "fehler", text: FEHLER.km });
+    if (rad === null) return setMeldung({ art: "fehler", text: FEHLER.gluecksrad });
     if (!plausibel(geraetId, kmWert) && !window.confirm(`Wirklich ${formatKmGenau(kmWert)} km in einer Stunde auf ${geraet(geraetId).name}?`)) {
       return;
     }
     setLaedt(true);
-    const body = { geraet: geraetId, slot, name: nameWert, km: kmWert };
+    const body = { geraet: geraetId, slot, name: nameWert, km: kmWert, gluecksrad: rad === "ohne" ? null : rad };
+    const plus = vorschau?.plus;
     const { status, json } = bearbeitet
       ? await sende(`/api/charity/laeufe/${bearbeitet.id}/`, "PUT", body)
       : await sende("/api/charity/laeufe/", "POST", body);
@@ -107,7 +171,10 @@ export function Eingabe() {
     }
     setMeldung({
       art: "gut",
-      text: `${bearbeitet ? "Geändert" : "Gespeichert"}: ${nameWert} · ${formatKmGenau(kmWert)} km · ${geraet(geraetId).name} · ${slotLabel(slot)}`,
+      text:
+        `${bearbeitet ? "Geändert" : "Gespeichert"}: ${nameWert} · ${formatKmGenau(kmWert)} km · ${geraet(geraetId).name} · ${slotLabel(slot)}` +
+        ` · Glücksrad: ${radText(rad === "ohne" ? undefined : rad)}` +
+        (plus !== undefined ? ` · Spende ${plus < 0 ? "−" : "+"}${formatEuro(Math.abs(plus))}` : ""),
     });
     formularLeeren();
     void neuLaden();
@@ -119,6 +186,7 @@ export function Eingabe() {
     setSlotGewaehlt(lauf.slot);
     setName(lauf.name);
     setKm(formatKmGenau(lauf.km));
+    setRad(lauf.gluecksrad ?? "ohne");
     setMeldung(null);
     window.scrollTo({ top: 0, behavior: "smooth" });
   }
@@ -182,7 +250,10 @@ export function Eingabe() {
             <p>
               <strong>{formatKm(summen.kmGesamt)} km</strong> · <strong>{formatEuro(summen.euro)}</strong>
             </p>
-            <p className="text-brand/70">{summen.anzahl} Läufe</p>
+            <p className="text-brand/70">
+              {summen.anzahl} Läufe
+              {summen.euroGluecksrad > 0 && ` · davon Glücksrad ${formatEuro(summen.euroGluecksrad)}`}
+            </p>
           </div>
         </header>
 
@@ -275,6 +346,48 @@ export function Eingabe() {
             </div>
           </div>
 
+          <fieldset>
+            <legend className="mb-3 text-lg font-bold">Glücksrad</legend>
+            <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
+              {[...GLUECKSRAD.map((f) => ({ id: f.id as RadWahl, text: f.text })), { id: "ohne" as RadWahl, text: "Nicht gedreht" }].map(
+                (f) => {
+                  const aktiv = rad === f.id;
+                  return (
+                    <button
+                      key={f.id}
+                      type="button"
+                      aria-pressed={aktiv}
+                      onClick={() => setRad(f.id)}
+                      className={`flex min-h-16 items-center justify-center rounded-2xl border-2 px-3 py-2 text-center text-lg font-bold leading-tight transition ${
+                        aktiv
+                          ? "border-brand bg-brand text-cream"
+                          : f.id === "ohne"
+                            ? "border-dashed border-brand/40 bg-white text-brand/80 hover:border-brand"
+                            : "border-brand/25 bg-white text-brand hover:border-brand"
+                      }`}
+                    >
+                      {f.text}
+                    </button>
+                  );
+                }
+              )}
+            </div>
+          </fieldset>
+
+          {vorschau && (
+            <div className="rounded-2xl bg-sand px-5 py-4 text-lg" data-testid="charity-vorschau">
+              <p className="font-bold">
+                {bearbeitet ? "Spende ändert sich um" : "Dieser Eintrag bringt"} {vorschau.plus < 0 ? "−" : "+"}
+                {formatEuro(Math.abs(vorschau.plus))}
+              </p>
+              {vorschau.zeilen.map((z) => (
+                <p key={z} className="text-brand/80">
+                  {z}
+                </p>
+              ))}
+            </div>
+          )}
+
           <div className="flex flex-wrap gap-3">
             <button type="submit" className={`${KNOPF_HAUPT} flex-1`} disabled={laedt}>
               {laedt ? "Speichert …" : bearbeitet ? "Änderung speichern" : "Speichern"}
@@ -319,6 +432,9 @@ export function Eingabe() {
                     </p>
                     <p className="text-brand/70">
                       {geraet(l.geraet).name} · {slotLabel(l.slot)}
+                    </p>
+                    <p className="text-brand/70">
+                      Glücksrad: {radText(l.gluecksrad)} · Spende {formatEuro(summen.proLauf[l.id]?.gesamt ?? 0)}
                     </p>
                   </div>
                   <div className="flex gap-2">

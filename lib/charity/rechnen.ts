@@ -1,4 +1,12 @@
-import { CHARITY, GERAETE, type GeraetId, type GeraeteTyp } from "../../content/charity";
+import {
+  CHARITY,
+  GERAETE,
+  GLUECKSRAD,
+  type GeraetId,
+  type GeraeteTyp,
+  type GluecksradFeld,
+  type GluecksradId,
+} from "../../content/charity";
 
 /**
  * Reine Funktionen der Charity-Challenge: Slots, Eingabeprüfung, Summen, Formatierung.
@@ -13,6 +21,8 @@ export type Lauf = {
   slot: number;
   name: string;
   km: number;
+  /** Feld vom Glücksrad; fehlt = nicht gedreht (auch Läufe von vor dem Glücksrad) */
+  gluecksrad?: GluecksradId;
   erstellt: string;
   geaendert?: string;
 };
@@ -52,6 +62,21 @@ export function istGeraet(wert: unknown): wert is GeraetId {
 
 export function geraet(id: GeraetId) {
   return GERAETE.find((g) => g.id === id) ?? GERAETE[0];
+}
+
+export const GLUECKSRAD_IDS: readonly GluecksradId[] = GLUECKSRAD.map((f) => f.id);
+
+export function istGluecksrad(wert: unknown): wert is GluecksradId {
+  return typeof wert === "string" && (GLUECKSRAD_IDS as readonly string[]).includes(wert);
+}
+
+export function gluecksradFeld(id: GluecksradId | undefined): GluecksradFeld | null {
+  return GLUECKSRAD.find((f) => f.id === id) ?? null;
+}
+
+/** Gilt ein „… im Slot“-Feld für einen Lauf auf diesem Gerätetyp? */
+export function slotFeldGilt(feld: GluecksradFeld, typ: GeraeteTyp): boolean {
+  return feld.art === "slot" && (feld.gruppe === "alle" || feld.gruppe === typ);
 }
 
 export function istSlot(wert: unknown): wert is number {
@@ -129,39 +154,71 @@ export function parseEuro(eingabe: unknown): number | null {
   return wert >= 0 && wert <= 100 ? wert : null;
 }
 
-export type LaufEingabe = { geraet: GeraetId; slot: number; name: string; km: number };
+export type LaufEingabe = { geraet: GeraetId; slot: number; name: string; km: number; gluecksrad?: GluecksradId };
 
-/** Prüft einen Lauf aus Formular oder API; Slot muss zum Zeitpunkt wählbar sein. */
+/**
+ * Prüft einen Lauf aus Formular oder API; Slot muss zum Zeitpunkt wählbar sein.
+ * gluecksrad: fehlt, null oder "" = nicht gedreht; eine unbekannte id ist ein Fehler.
+ */
 export function pruefeLauf(
   eingabe: Record<string, unknown>,
   jetztMs: number
-): { ok: true; lauf: LaufEingabe } | { ok: false; fehler: "geraet" | "slot" | "name" | "km" } {
+): { ok: true; lauf: LaufEingabe } | { ok: false; fehler: "geraet" | "slot" | "name" | "km" | "gluecksrad" } {
   if (!istGeraet(eingabe.geraet)) return { ok: false, fehler: "geraet" };
   if (!istSlot(eingabe.slot) || !erlaubteSlots(jetztMs).includes(eingabe.slot)) return { ok: false, fehler: "slot" };
   const name = pruefeName(eingabe.name);
   if (!name) return { ok: false, fehler: "name" };
   const km = parseKm(eingabe.km);
   if (km === null) return { ok: false, fehler: "km" };
-  return { ok: true, lauf: { geraet: eingabe.geraet, slot: eingabe.slot, name, km } };
+  const rad = eingabe.gluecksrad;
+  if (rad !== undefined && rad !== null && rad !== "" && !istGluecksrad(rad)) return { ok: false, fehler: "gluecksrad" };
+  return {
+    ok: true,
+    lauf: { geraet: eingabe.geraet, slot: eingabe.slot, name, km, ...(istGluecksrad(rad) ? { gluecksrad: rad } : {}) },
+  };
 }
 
 export function plausibel(geraetId: GeraetId, km: number): boolean {
   return km <= PLAUSIBEL_KMH[geraet(geraetId).typ];
 }
 
+/** Spende eines Laufs: basis × faktor + bonus + slotBonus = gesamt (alles in €, auf Cent) */
+export type LaufSpende = {
+  /** km × €/km des Gerätetyps */
+  basis: number;
+  /** km × 2 / × 3 vom Glücksrad, sonst 1 */
+  faktor: number;
+  /** eigener Euro-Bonus vom Glücksrad (Trostpreis, Einsatz) */
+  bonus: number;
+  /** Euro aus „… im Slot“-Feldern derselben Stunde (eigene und die der anderen) */
+  slotBonus: number;
+  gesamt: number;
+};
+
 export type Summen = {
   kmGesamt: number;
   kmRad: number;
   kmLaufband: number;
-  /** exakt auf Cent */
+  /** exakt auf Cent, inklusive Glücksrad */
   euro: number;
+  /** Anteil des Glücksrads an euro */
+  euroGluecksrad: number;
   proGeraet: Record<GeraetId, number>;
   /** Läufe je „geraet:slot“, in Eingabereihenfolge */
   proZelle: Record<string, Lauf[]>;
+  /** Spende je Lauf-id */
+  proLauf: Record<string, LaufSpende>;
   anzahl: number;
 };
 
 const runde2 = (n: number) => Math.round(n * 100) / 100;
+/**
+ * Geld in Zehntausendstel Euro als ganze Zahl: km und €/km haben je höchstens 2 Nachkommastellen,
+ * ihr Produkt also höchstens 4. So bleibt die Summe exakt und wird erst am Ende auf Cent gerundet.
+ */
+const ZT = 10_000;
+const hundertstel = (n: number) => Math.round(n * 100);
+const ztAufCent = (zt: number) => Math.round(zt / 100) / 100;
 
 export function zelle(geraetId: GeraetId, slot: number): string {
   return `${geraetId}:${slot}`;
@@ -170,27 +227,70 @@ export function zelle(geraetId: GeraetId, slot: number): string {
 export function berechne(laeufe: readonly Lauf[], einstellungen: Einstellungen): Summen {
   const proGeraet = Object.fromEntries(GERAETE_IDS.map((id) => [id, 0])) as Record<GeraetId, number>;
   const proZelle: Record<string, Lauf[]> = {};
+  const proLauf: Record<string, LaufSpende> = {};
   let kmRad = 0;
   let kmLaufband = 0;
   const sortiert = [...laeufe].sort((a, b) => a.erstellt.localeCompare(b.erstellt));
+
+  // „… im Slot“-Felder je Stunde und Gerätetyp aufsummieren (gilt auch für später eingetragene Läufe)
+  const slotBoni = new Map<number, Record<GeraeteTyp, number>>();
   for (const lauf of sortiert) {
+    const feld = gluecksradFeld(lauf.gluecksrad);
+    if (feld?.art !== "slot") continue;
+    const boni = slotBoni.get(lauf.slot) ?? { rad: 0, laufband: 0 };
+    if (slotFeldGilt(feld, "rad")) boni.rad += feld.wert;
+    if (slotFeldGilt(feld, "laufband")) boni.laufband += feld.wert;
+    slotBoni.set(lauf.slot, boni);
+  }
+
+  let euroZt = 0;
+  let basisZt = 0;
+  for (const lauf of sortiert) {
+    const typ = geraet(lauf.geraet).typ;
     proGeraet[lauf.geraet] += lauf.km;
-    if (geraet(lauf.geraet).typ === "rad") kmRad += lauf.km;
+    if (typ === "rad") kmRad += lauf.km;
     else kmLaufband += lauf.km;
     (proZelle[zelle(lauf.geraet, lauf.slot)] ??= []).push(lauf);
+
+    const feld = gluecksradFeld(lauf.gluecksrad);
+    const faktor = feld?.art === "faktor" ? feld.wert : 1;
+    const bonus = feld?.art === "bonus" ? feld.wert : 0;
+    const slotBonus = slotBoni.get(lauf.slot)?.[typ] ?? 0;
+    const basis = hundertstel(lauf.km) * hundertstel(typ === "rad" ? einstellungen.euroProKmRad : einstellungen.euroProKmLaufband);
+    const gesamt = basis * faktor + (bonus + slotBonus) * ZT;
+    basisZt += basis;
+    euroZt += gesamt;
+    proLauf[lauf.id] = { basis: ztAufCent(basis), faktor, bonus, slotBonus, gesamt: ztAufCent(gesamt) };
   }
   for (const id of GERAETE_IDS) proGeraet[id] = runde2(proGeraet[id]);
   kmRad = runde2(kmRad);
   kmLaufband = runde2(kmLaufband);
+  const euro = ztAufCent(euroZt);
   return {
     kmGesamt: runde2(kmRad + kmLaufband),
     kmRad,
     kmLaufband,
-    euro: runde2(kmRad * einstellungen.euroProKmRad + kmLaufband * einstellungen.euroProKmLaufband),
+    euro,
+    euroGluecksrad: runde2(euro - ztAufCent(basisZt)),
     proGeraet,
     proZelle,
+    proLauf,
     anzahl: laeufe.length,
   };
+}
+
+/**
+ * Was ein Eintrag an Spende bringt: Summe mit ihm minus Summe ohne ihn. Enthält die Euro,
+ * die ein „… im Slot“-Feld den anderen Läufen derselben Stunde bringt.
+ * andere = alle Läufe außer diesem (beim Bearbeiten ohne die alte Fassung).
+ */
+export function mehrSpende(andere: readonly Lauf[], kandidat: Lauf, einstellungen: Einstellungen): number {
+  return runde2(berechne([...andere, kandidat], einstellungen).euro - berechne(andere, einstellungen).euro);
+}
+
+/** Läufe einer Stunde, für die ein „… im Slot“-Feld gilt (inklusive des Kandidaten) */
+export function slotEmpfaenger(laeufe: readonly Lauf[], slot: number, feld: GluecksradFeld): number {
+  return laeufe.filter((l) => l.slot === slot && slotFeldGilt(feld, geraet(l.geraet).typ)).length;
 }
 
 /** Gesamtwerte mit einer Nachkommastelle: „1.234,5“ */

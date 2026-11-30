@@ -3,7 +3,7 @@ import { pruefeLauf, type Lauf } from "@/lib/charity/rechnen";
 import { antwort, jsonBody, log, schreibzugriff } from "@/lib/charity/server";
 
 /**
- * PUT    /api/charity/laeufe/{id}/ { geraet, slot, name, km, erstellt? } – Lauf ändern oder
+ * PUT    /api/charity/laeufe/{id}/ { geraet, slot, name, km, gluecksrad?, erstellt? } – Lauf ändern oder
  *        nach dem Löschen wiederherstellen („Rückgängig“, gleiche id, keine Einblendung auf der Wand)
  * DELETE /api/charity/laeufe/{id}/ – Lauf löschen, Antwort enthält den gelöschten Lauf
  * 409 { fehler: belegt }, wenn das Gerät in der Stunde schon einen anderen Lauf hat

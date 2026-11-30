@@ -27,3 +27,30 @@ export const GERAETE = [
 ] as const satisfies readonly { id: string; name: string; typ: GeraeteTyp }[];
 
 export type GeraetId = (typeof GERAETE)[number]["id"];
+
+/**
+ * Analoges Glücksrad im Studio (Dennis, 30.11.2026): Nach dem Lauf wird gedreht, das Studio wählt das Feld am Tablet.
+ * Es wirkt nur auf die Spende, die Wand zeigt weiter echte km.
+ *   faktor: Spende des eigenen Laufs (km × €/km) × wert
+ *   bonus:  + wert € für den eigenen Lauf
+ *   slot:   + wert € für jeden Lauf derselben Stunde aus der Gruppe (auch den eigenen)
+ * Reihenfolge = Reihenfolge der Tasten am Tablet.
+ */
+export const GLUECKSRAD = [
+  { id: "km-x2", text: "Deine km × 2", art: "faktor", wert: 2 },
+  { id: "km-x3", text: "Deine km × 3", art: "faktor", wert: 3 },
+  { id: "trost-1", text: "Trostpreis +1\u00a0€", art: "bonus", wert: 1 },
+  { id: "einsatz-2", text: "Für deinen Einsatz +2\u00a0€", art: "bonus", wert: 2 },
+  { id: "einsatz-3", text: "Für deinen Einsatz +3\u00a0€", art: "bonus", wert: 3 },
+  { id: "einsatz-4", text: "Für deinen Einsatz +4\u00a0€", art: "bonus", wert: 4 },
+  { id: "einsatz-5", text: "Für deinen Einsatz +5\u00a0€", art: "bonus", wert: 5 },
+  { id: "laeufer-3", text: "Alle Läufer im Slot +3\u00a0€", art: "slot", wert: 3, gruppe: "laufband" },
+  { id: "radfahrer-2", text: "Alle Radfahrer im Slot +2\u00a0€", art: "slot", wert: 2, gruppe: "rad" },
+  { id: "team-2", text: "Teambonus: alle im Slot +2\u00a0€", art: "slot", wert: 2, gruppe: "alle" },
+] as const satisfies readonly (
+  | { id: string; text: string; art: "faktor" | "bonus"; wert: number }
+  | { id: string; text: string; art: "slot"; wert: number; gruppe: GeraeteTyp | "alle" }
+)[];
+
+export type GluecksradFeld = (typeof GLUECKSRAD)[number];
+export type GluecksradId = GluecksradFeld["id"];
