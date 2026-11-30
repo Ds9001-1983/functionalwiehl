@@ -1,17 +1,15 @@
 import { expect, test, type Page } from "@playwright/test";
-import { BN_AKTION_ENDE, BN_ERSPARNIS, BN_FUSSNOTE, BN_PREIS, BN_STATT } from "../content/black-november";
 import { EXTRAS, FRAGEN_LABEL, STARTGEBUEHR_HINWEIS, TARIFE } from "../content/preise";
 import { KEINE_WEITERLEITUNG } from "../content/redirects";
 import { BETREUUNGSZEITEN, CTA, KONTAKT } from "../lib/cta";
 import { NAV_ITEMS } from "../lib/nav";
-import { trackerAbfangen } from "./helpers/meta-recorder";
 
 /**
  * Startseite als One-Pager wie live (Stand 27.10.2026): Anker, Reihenfolge, Inhalte und
  * Ziele der Links. Die CTA-Bytes selbst prüft tests/cta.spec.ts gegen die Live-Fixture.
  */
 
-const ANKER = ["black-november-section", "leistung", "aktuelles", "preise", "checkup", "kontakt"];
+const ANKER = ["leistung", "aktuelles", "preise", "checkup", "kontakt"];
 
 /** Menü wie live (menu-functional2026), hrefs in der Slash-Form */
 const MENUE = ["/", "/#leistung", "/#aktuelles", "/#preise", "/#checkup", "/#kontakt"];
@@ -60,8 +58,8 @@ test.describe("Aufbau", () => {
 
     // Galerie mit Körpermaße-Teaser liegt zwischen Check-up und Kontakt
     const teaser = await oben(page, 'a[href="/koerpermasse/"]');
-    expect(teaser).toBeGreaterThan(positionen[4]);
-    expect(teaser).toBeLessThan(positionen[5]);
+    expect(teaser).toBeGreaterThan(positionen[ANKER.indexOf("checkup")]);
+    expect(teaser).toBeLessThan(positionen[ANKER.indexOf("kontakt")]);
   });
 
   test("kein horizontales Scrollen", async ({ page }) => {
@@ -107,46 +105,6 @@ test.describe("Aufbau", () => {
     expect(studio.geo.longitude).toBeCloseTo(7.5825, 3);
     expect(studio.hasMap).toMatch(/^https:\/\/www\.google\.com\/maps\//);
     expect(studio.areaServed.map((o: { name: string }) => o.name)).toContain("Wiehl");
-  });
-});
-
-test.describe("Black-November-Teaser", () => {
-  test("ist nach dem Aktionsende zurückgebaut (Datumstest)", async ({ page }) => {
-    // Wird ab dem 10.11.2026 rot, solange der Teaser noch steht: Rückbau siehe
-    // components/sections/black-november-teaser.tsx (Komponente, Einbindung und diese BN-Tests löschen).
-    const vorbei = Date.now() > Date.parse(BN_AKTION_ENDE);
-    await page.goto("/");
-    await expect(
-      page.locator("#black-november-section"),
-      vorbei ? "BN26 ist vorbei – Teaser von der Startseite entfernen" : "Teaser fehlt während der Aktion"
-    ).toHaveCount(vorbei ? 0 : 1);
-  });
-
-  test("Link exakt auf die LP mit UTM, Preis, Ersparnis und Fußnote wie live", async ({ page }) => {
-    await page.goto("/");
-    const teaser = page.locator("#black-november-section");
-    await expect(teaser.getByRole("heading", { level: 2 })).toHaveText("Black November 50 % auf dein Abo");
-    await expect(teaser.getByRole("link", { name: "Jetzt zum Angebot" })).toHaveAttribute("href", CTA.blackNovemberLp);
-    await expect(teaser).toContainText(`${BN_PREIS}/ Monat*statt ${BN_STATT}`);
-    await expect(teaser).toContainText(`Du sparst ${BN_ERSPARNIS}`);
-    await expect(teaser).toContainText(BN_FUSSNOTE);
-  });
-
-  test("Klick lädt die LP als neues Dokument (kein Client-Routing)", async ({ page, context }) => {
-    // Die LP startet den Pixel ohne Einwilligung: Tracker abfangen, sonst gehen echte Events raus
-    const tracker = await trackerAbfangen(context);
-    await page.goto("/");
-    await consentSchliessen(page);
-    await page.evaluate(() => Object.assign(window, { __startseiteMarker: true }));
-    await page.locator("#black-november-section").getByRole("link", { name: "Jetzt zum Angebot" }).click();
-    await page.waitForURL(
-      (url) =>
-        url.pathname === "/black-november/" &&
-        url.search === "?utm_source=website&utm_medium=startseite&utm_campaign=bn26"
-    );
-    // Bei Client-Navigation bliebe das window-Objekt erhalten
-    expect(await page.evaluate(() => "__startseiteMarker" in window)).toBe(false);
-    expect(tracker.fbevents(), "Pixel der LP lief gegen den Recorder").toBeGreaterThan(0);
   });
 });
 

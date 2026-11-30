@@ -2,7 +2,6 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { CheckupQuiz } from "@/components/checkup-quiz";
 import { WhatsAppCta } from "@/components/cta-buttons";
-import { BlackNovemberTeaser } from "@/components/sections/black-november-teaser";
 import { FeatureGrid } from "@/components/sections/feature-grid";
 import { GalleryGrid } from "@/components/sections/gallery-grid";
 import { StudioBild } from "@/components/sections/studio-bild";
@@ -83,9 +82,6 @@ export default function HomePage() {
           </div>
         </div>
       </section>
-
-      {/* BN26 bis 09.11.2026 – Rückbau siehe Komponente */}
-      <BlackNovemberTeaser />
 
       <section id="leistung" className="container-site scroll-mt-24 py-16 sm:py-20">
         <SectionHeading
