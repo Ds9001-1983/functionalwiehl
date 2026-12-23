@@ -182,6 +182,7 @@ ebenfalls nicht an. `ALERT_TO` prüft bisher nur `check:smtp`, das Instagram-Pak
 
 - [ ] **Instagram-Paket:** D oder C legt die Meta-App „Functional Website Feed“ an (Instagram Login, nur `instagram_business_basic`, Datenschutz-URL `/datenschutz/`) und erzeugt den Token. K: `lib/instagram/*`, Cron `/api/cron/instagram/` (mit Slash, Vercel-Crons folgen keinen Redirects), `crons` in `vercel.json`, `remotePatterns` nur für den Blob-Host, Alarm an `ALERT_TO`. Bis dahin greift der statische Fallback.
 - [ ] **10.11.:** Teaser entfernen, `/black-november/` leitet per 308 auf `/#preise` (K; ein Datumstest wird ab dem 10.11. rot und erzwingt den Rückbau).
+- [ ] **Nach dem 01.01.2027:** Tarif „24 Monate“ und die Datumsweiche in `content/preise.ts` entfernen, `connection()` aus `components/sections/price-section.tsx` nehmen. Dann ist die Startseite wieder statisch (K).
 - [ ] **10.12.:** BN-Schlüssel verfallen per `EXPIREAT`. Nach OK von D: n8n Data Table `7ArobN9NrAvRU6tT` leeren, Klickdaten im WP-Backup löschen, Klick-Routen zurückbauen (K). Die Upstash-DB **bleibt** (Rate-Limit, Instagram), gelöscht werden nur `bn:*` (design-review (a)-11).
 - [ ] WordPress-Dateien und DB nach Ablauf der Aufbewahrungsfrist löschen (D).
 - [ ] **Alfahosting nicht kündigen**, solange Mail und DNS dort liegen.

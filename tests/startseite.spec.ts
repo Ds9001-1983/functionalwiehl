@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { EXTRAS, FRAGEN_LABEL, STARTGEBUEHR_HINWEIS, TARIFE } from "../content/preise";
+import { FRAGEN_LABEL, PREISE_2027_AB_ISO, STARTGEBUEHR_HINWEIS, preiseAm } from "../content/preise";
 import { KEINE_WEITERLEITUNG } from "../content/redirects";
 import { BETREUUNGSZEITEN, CTA, KONTAKT } from "../lib/cta";
 import { NAV_ITEMS } from "../lib/nav";
@@ -155,8 +155,9 @@ test.describe("Inhalte", () => {
   test("#preise: Monatspreise, 4× „Buchen“ → Mitglied werden, Einmalig & Extras wörtlich", async ({ page }) => {
     await page.goto("/");
     const preise = page.locator("#preise");
-    for (const preis of ["59,00 €", "45,00 €", "39,90 €", "37,00 €"]) await expect(preise).toContainText(preis);
-    for (const t of TARIFE) await expect(preise).toContainText(`${t.preis}${t.einheit}${t.laufzeit}`);
+    // Der Server schaltet nach seiner Uhr um, die Werte selbst prüft der Test „Preise ab 01.01.2027“
+    const { tarife, extras } = preiseAm(new Date());
+    for (const t of tarife) await expect(preise).toContainText(`${t.preis}${t.einheit}${t.laufzeit}`);
 
     const buchen = preise.locator(`a[href="${CTA.whatsappMitglied}"]`);
     await expect(buchen).toHaveCount(4);
@@ -166,8 +167,8 @@ test.describe("Inhalte", () => {
     await expect(preise.getByRole("heading", { name: "Einmalig & Extras" })).toBeVisible();
     await expect(preise).toContainText("Ohne Vertrag trainieren oder dein Abo ergänzen");
     const zeilen = preise.locator("dl > div");
-    await expect(zeilen).toHaveCount(EXTRAS.length);
-    for (const [i, e] of EXTRAS.entries()) {
+    await expect(zeilen).toHaveCount(extras.length);
+    for (const [i, e] of extras.entries()) {
       await expect(zeilen.nth(i)).toContainText(e.name);
       await expect(zeilen.nth(i)).toContainText(e.preis);
       if (e.hinweis) await expect(zeilen.nth(i)).toContainText(e.hinweis);
@@ -175,6 +176,31 @@ test.describe("Inhalte", () => {
     await expect(preise.getByRole("link", { name: FRAGEN_LABEL })).toHaveAttribute("href", CTA.whatsappAllgemein);
     await expect(preise.locator(`a[href="${CTA.mail}"]`)).toHaveText("gym@functional-wiehl.de");
     await expect(preise).toContainText("02262 / 752717 (auch per WhatsApp)");
+  });
+
+  test("Preise ab 01.01.2027: 18 Monate für 42,00 € statt 24 Monate, Umschaltung um 0 Uhr deutscher Zeit", () => {
+    const kurz = (iso: string) => preiseAm(new Date(iso)).tarife.map((t) => [t.id, t.preis, t.laufzeit, t.zusatz[0]]);
+    const flat = (iso: string) => preiseAm(new Date(iso)).extras.find((e) => e.name === "Getränkeflat")?.hinweis;
+    const zubuchbar = "Getränkeflat zubuchbar (8,70 € / Monat)";
+    const monatlich = ["monatlich", "59,00 €", "monatlich kündbar", zubuchbar];
+    const zwoelf = ["12-monate", "45,00 €", "12 Monate Laufzeit", zubuchbar];
+    const studenten = ["studenten", "37,00 €", "12 Monate Laufzeit", "inkl. Getränkeflatrate"];
+
+    expect(Date.parse(PREISE_2027_AB_ISO)).toBe(Date.parse("2026-12-31T23:00:00Z"));
+    expect(kurz("2026-12-31T22:59:59Z")).toEqual([
+      monatlich,
+      zwoelf,
+      ["24-monate", "39,90 €", "24 Monate Laufzeit", zubuchbar],
+      studenten,
+    ]);
+    expect(flat("2026-12-31T22:59:59Z")).toBe("zu jedem Abo zubuchbar");
+    expect(kurz("2026-12-31T23:00:00Z")).toEqual([
+      monatlich,
+      zwoelf,
+      ["18-monate", "42,00 €", "18 Monate Laufzeit", "inkl. Getränkeflatrate"],
+      studenten,
+    ]);
+    expect(flat("2026-12-31T23:00:00Z")).toBe("zubuchbar, bei 18 Monaten und Studentenabo inklusive");
   });
 
   test("#checkup: Quiz steht direkt auf der Startseite", async ({ page }) => {

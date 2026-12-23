@@ -1,19 +1,24 @@
+import { connection } from "next/server";
 import { BuchenCta, WhatsAppCta } from "@/components/cta-buttons";
 import { Reveal } from "@/components/motion/reveal";
 import { TrackedLink } from "@/components/tracked-link";
 import { SectionHeading } from "@/components/ui/section-heading";
 import {
-  EXTRAS,
   EXTRAS_TITEL,
   EXTRAS_UNTERTITEL,
   FRAGEN_LABEL,
   STARTGEBUEHR_HINWEIS,
-  TARIFE,
+  preiseAm,
 } from "@/content/preise";
 import { CTA, KONTAKT } from "@/lib/cta";
 
 /** #preise wie live: 4 Monatstarife mit „Buchen“ (→ Mitglied werden) und der Block „Einmalig & Extras“. */
-export function PriceSection({ id = "preise", index }: { id?: string; index?: string }) {
+export async function PriceSection({ id = "preise", index }: { id?: string; index?: string }) {
+  // Pro Aufruf rendern: Statisch bliebe der Stand vom Build stehen, und die Preise würden am
+  // 01.01.2027 nicht umschalten. ISR lieferte dem ersten Besucher danach noch den alten Preis.
+  await connection();
+  const { tarife, extras } = preiseAm(new Date());
+
   return (
     <section id={id} className="scroll-mt-24 bg-sand">
       <div className="container-site py-16 sm:py-20">
@@ -24,7 +29,7 @@ export function PriceSection({ id = "preise", index }: { id?: string; index?: st
           description="Finde das passende Abo für dich"
         />
         <Reveal stagger className="mt-10 grid items-stretch gap-4 sm:grid-cols-2 xl:grid-cols-4">
-          {TARIFE.map((t) => (
+          {tarife.map((t) => (
             <div
               key={t.id}
               className="flex flex-col rounded-card border border-border bg-white p-6 shadow-sm transition-transform duration-300 hover:-translate-y-1 hover:shadow-md motion-reduce:transition-none motion-reduce:hover:translate-y-0"
@@ -55,7 +60,7 @@ export function PriceSection({ id = "preise", index }: { id?: string; index?: st
           <h3 className="text-2xl sm:text-[28px]">{EXTRAS_TITEL}</h3>
           <p className="mt-1 text-muted-foreground">{EXTRAS_UNTERTITEL}</p>
           <dl className="mt-6 divide-y divide-border">
-            {EXTRAS.map((e) => (
+            {extras.map((e) => (
               <div key={e.name} className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-0.5 py-3">
                 <dt>
                   <span className="font-bold text-foreground">{e.name}</span>
